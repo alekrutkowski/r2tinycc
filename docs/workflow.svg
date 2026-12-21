@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 222" width="920" height="222" role="img" aria-labelledby="title description">
+  <title id="title">One R function can use both C and R</title>
+  <desc id="description">Supported calculations take a compiled C path. Dynamic operations and package calls use R. Both return R values.</desc>
+  <rect x="1" y="1" width="918" height="220" rx="18" fill="#101E35"/>
+  <g fill="none" stroke-linecap="round" stroke-width="2.5">
+    <path d="M207 111 H232 C265 111 247 60 286 60 H306 M597 60 H626 C660 60 648 111 685 111 H708" stroke="#61D7C6"/>
+    <path d="M207 111 H232 C265 111 247 162 286 162 H306 M597 162 H626 C660 162 648 111 685 111 H708" stroke="#FFBE78"/>
+    <path d="M297 53 L306 60 L297 67" stroke="#61D7C6"/>
+    <path d="M297 155 L306 162 L297 169" stroke="#FFBE78"/>
+    <path d="M680 111 H711 M702 104 L711 111 L702 118" stroke="#CFDEF6"/>
+  </g>
+  <rect x="28" y="70" width="181" height="82" rx="12" fill="#203653" stroke="#4E719D"/>
+  <rect x="316" y="21" width="286" height="78" rx="12" fill="#123D45" stroke="#2B9E97"/>
+  <rect x="316" y="123" width="286" height="78" rx="12" fill="#3B302F" stroke="#BD8256"/>
+  <rect x="720" y="70" width="172" height="82" rx="12" fill="#203653" stroke="#4E719D"/>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle" fill="#F1F6FF">
+    <g font-size="21" font-weight="bold">
+      <text x="118" y="106">Your function</text>
+      <text x="459" y="55" fill="#83F1DF">Generated C</text>
+      <text x="459" y="157" fill="#FFD398">R and its packages</text>
+      <text x="806" y="106">R result</text>
+    </g>
+    <g font-size="16" fill="#CEDCF1">
+      <text x="118" y="131">Ordinary R code</text>
+      <text x="459" y="80">Loops and vector calculations</text>
+      <text x="459" y="182">Methods and library calls</text>
+      <text x="806" y="131">Usual R types</text>
+    </g>
+  </g>
+</svg>

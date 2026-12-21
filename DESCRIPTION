@@ -1,0 +1,25 @@
+Package: r2tinycc
+Type: Package
+Title: Transpile R Functions and Scripts to C with 'TinyCC'
+Version: 0.1.0
+Authors@R: person("Alek", "Rutkowski", email = "alek.rutkowski@gmail.com",
+    role = c("aut", "cre", "cph"))
+Description: Translate R functions, expressions and scripts into inspectable C
+    and compile them in memory with 'Rtinycc'. Generate specialized loops for
+    numerical work and use the R evaluator for dynamic operations. Reuse
+    installed package namespaces and their registered native routines. Inspect
+    translation decisions and compare compiled results with the original code.
+License: GPL (>= 3)
+Encoding: UTF-8
+Depends: R (>= 4.5.0)
+Imports:
+    compiler,
+    Rtinycc (>= 0.1.16),
+    stats
+Suggests:
+    digest,
+    knitr,
+    Matrix,
+    rmarkdown
+VignetteBuilder: knitr
+NeedsCompilation: no

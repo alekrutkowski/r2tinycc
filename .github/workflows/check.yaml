@@ -1,0 +1,72 @@
+name: Check R package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.os }} · R ${{ matrix.r }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, r: release}
+          - {os: windows-latest, r: release}
+          - {os: macos-latest, r: release}
+          - {os: ubuntu-latest, r: oldrel-1}
+          - {os: ubuntu-latest, r: devel, agent: release}
+
+    env:
+      R_KEEP_PKG_SOURCE: yes
+      _R_CHECK_FORCE_SUGGESTS_: true
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.r }}
+          http-user-agent: ${{ matrix.agent }}
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--as-cran", "--no-manual")'
+          error-on: '"warning"'
+      - name: Install for integration tests
+        shell: bash
+        run: R CMD INSTALL .
+      - name: Test README, examples and a fresh R process
+        shell: bash
+        run: |
+          Rscript --vanilla tools/dev/check-readme.R
+          Rscript --vanilla tools/dev/check-links.R
+          Rscript --vanilla tools/dev/check-session.R
+      - name: Exercise registered C and Fortran symbols
+        shell: bash
+        run: |
+          R CMD INSTALL --preclean --clean tools/dev/fixture
+          Rscript --vanilla tools/dev/check-fixture.R
+      - name: Check generated programs and memory protection
+        if: matrix.os == 'ubuntu-latest' && matrix.r == 'release'
+        shell: bash
+        run: |
+          Rscript --vanilla tools/dev/differential.R 400 920621
+          Rscript --vanilla tools/dev/list-differential.R 100 68814
+          Rscript --vanilla tools/dev/check-gc.R
+          Rscript --vanilla tools/dev/check-large.R
+          Rscript --vanilla benchmarks/allocations.R
+          Rscript --vanilla tools/dev/check-c.R cc
+          cc -std=c11 -Wall -Wextra -Werror $(R CMD config --cppflags) -fsyntax-only docs/energy.c

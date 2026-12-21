@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>r2tinycc · A practical guide</title>
+<style>
+:root{--ink:#172e47;--muted:#51667c;--paper:#fff;--line:#d7e3ed;--sea:#046e6f;--ice:#f1f7fa;--nav:#10283f;--light:#77e3d3;--sand:#ffc17e;--code:#f4f7fb}
+*{box-sizing:border-box}
+html{scroll-padding-top:1.75rem;background:var(--paper);color:var(--ink);font:17px/1.65 "Segoe UI",system-ui,-apple-system,sans-serif}
+body{margin:0}
+.skip{position:absolute;left:-100rem;padding:1em;background:var(--paper);z-index:4}
+.skip:focus{left:1rem}
+.layout{display:grid;grid-template-columns:18.5rem minmax(0,1fr);align-items:start}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--nav);color:#e2eef6;padding:2rem 1.1rem;display:flex;flex-direction:column}
+.brand{display:flex;gap:.85rem;align-items:center;color:#fff;text-decoration:none;margin:0 .6rem 2.4rem}
+.brand img{width:3.1rem}
+.brand strong{display:block;font-size:1.44rem;line-height:1.26;letter-spacing:-.03em}
+.brand span{display:block;font-size:.81rem;color:#c0d0e0}
+.nav-head{margin:0 .75rem .84rem;text-transform:uppercase;letter-spacing:.14em;font-size:.7rem;font-weight:700;color:var(--light)}
+nav ul{margin:0;padding:0;list-style:none;counter-reset:chapter}
+nav a{display:flex;align-items:baseline;gap:.76rem;line-height:1.37;font-size:.88rem;color:#e3edf6;padding:.72rem .8rem;border-radius:.5rem;text-decoration:none}
+nav a:before{content:counter(chapter,decimal-leading-zero);counter-increment:chapter;font-variant-numeric:tabular-nums;font-size:.75rem;color:#91acbf}
+nav a:hover,nav a[aria-current]{background:#244661;color:#fff}
+nav a[aria-current]:before{color:var(--sand)}
+.tip{margin:auto .7rem 0;font-size:.8rem;color:#b1c8dd;padding-top:1.7rem}
+main{width:min(100%,57rem);min-width:0;padding:3.7rem clamp(1.5rem,5vw,4.6rem) 8rem;margin:auto}
+.kicker{letter-spacing:.15em;font-size:.74rem;line-height:1.4;font-weight:750;color:var(--sea);text-transform:uppercase;padding-bottom:1.1rem;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:1em}
+h1,h2,h3,h4{font-weight:680;line-height:1.2;letter-spacing:-.028em;margin:2.4rem 0 .85rem}
+h1{font-size:clamp(2rem,4vw,2.85rem);margin:1.1rem 0 1.45rem}
+h2{font-size:1.55rem}
+h3{font-size:1.15rem;letter-spacing:-.014em}
+h4{font-size:1rem}
+p{margin:.92rem 0}
+#start>p:first-of-type{font-size:1.12rem;line-height:1.65}
+a{color:var(--sea);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #e67f18;outline-offset:3px}
+section.level1+section.level1{border-top:2px solid var(--line);padding-top:2.5rem;margin-top:4.5rem}
+section.level1>p:last-child{font-size:.87rem;font-weight:600;margin-top:2.5rem}
+li+li{margin-top:.4em}
+nav li+li{margin-top:.12em}
+strong{font-weight:680}
+img,svg{max-width:100%;height:auto}
+blockquote{border-left:.25rem solid var(--sea);background:var(--ice);margin:1.4rem 0;padding:.1rem 1.35rem;border-radius:0 .55rem .55rem 0}
+details{margin:1.1rem 0;border-radius:.55rem;border:1px solid var(--line);padding:.8rem 1.1rem}
+summary{cursor:pointer;color:var(--sea)}
+code,kbd,pre{font-family:"Cascadia Mono",Consolas,"Liberation Mono",monospace;font-variant-ligatures:none}
+:not(pre)>code,kbd{font-size:.9em;background:var(--ice);padding:.08em .32em;border-radius:.25em;overflow-wrap:anywhere}
+pre{background:var(--code);color:var(--ink);border:1px solid var(--line);padding:1.15rem 1.35rem;border-radius:.65rem;overflow:auto;line-height:1.62;font-size:.838rem;tab-size:4;max-width:100%;white-space:pre}
+pre.sourceCode{margin:0}
+div.sourceCode{position:relative;margin:1.25rem 0}
+pre>code.sourceCode>span{display:inline-block;min-height:1em}
+pre a{color:inherit;text-decoration:none}
+code .co,code .an,code .do{color:#597187;font-style:italic}
+code .kw,code .cf,code .op{color:#77449b;font-weight:600}
+code .st,code .ch,code .vs{color:#006f5b}
+code .dv,code .fl,code .cn,code .bn,code .sc{color:#ad4713}
+code .bu,code .fu,code .dt,code .pp{color:#155a98;font-weight:600}
+button{color:var(--sea);background:var(--paper);border:1px solid var(--line);border-radius:.38rem;font:600 .76rem/1.4 "Segoe UI",system-ui,sans-serif;padding:.28rem .56rem;cursor:pointer}
+.copy{position:absolute;right:.45rem;top:.45rem;opacity:0}
+.copy:focus,div.sourceCode:hover .copy{opacity:1}
+table{width:100%;border-collapse:collapse;line-height:1.5;font-size:.9rem;margin:1.1rem 0 1.5rem;font-variant-numeric:tabular-nums}
+th,td{padding:.75rem .68rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--ice);font-weight:650}
+tbody tr:hover{background:var(--ice)}
+colgroup{display:none}
+@media(max-width:900px){
+.layout{display:block}aside{position:static;height:auto;padding:1.4rem}
+.brand{margin:0 .7rem 1rem}.nav-head,.tip{display:none}
+nav ul{display:grid;grid-template-columns:1fr 1fr}
+nav a{padding:.44rem .6rem}main{padding-top:2rem}
+}
+@media(max-width:600px){
+html{font-size:16px}aside{padding:1rem .7rem}nav a{font-size:.78rem;gap:.4rem}main{padding:1.7rem 1rem 4rem}
+table{display:block;overflow-x:auto}td,th{padding:.6rem}pre{padding:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}ol,ul{padding-left:1.45rem}
+pre>code.sourceCode>span{display:inline}
+.kicker{font-size:.64rem;letter-spacing:.09em}
+}
+@media(hover:none){.copy{position:static;opacity:1;margin-top:.4rem}}
+@media(prefers-color-scheme:dark){
+:root{--ink:#e0eaf4;--muted:#b2c1cf;--paper:#112032;--line:#30475c;--sea:#6ee0d2;--ice:#1c3348;--nav:#091b2c;--code:#14293d}
+code .co,code .an,code .do{color:#adc3d4}code .kw,code .cf,code .op{color:#d5aafa}
+code .st,code .ch,code .vs{color:#81daca}code .dv,code .fl,code .cn,code .bn,code .sc{color:#ffc383}
+code .bu,code .fu,code .dt,code .pp{color:#8fcbff}
+}
+@media print{
+html{font:10.5pt/1.48 sans-serif;background:#fff;color:#111}
+aside,.copy,.tip,.skip,section.level1>p:last-child:has(a[href="#start"]){display:none}
+.layout{display:block}main{margin:0;padding:0;width:100%}section.level1+section.level1{break-before:page;border:0;margin:0;padding:0}
+h1,h2,h3,h4{break-after:avoid}table,blockquote{break-inside:avoid}
+pre{font-size:8pt;white-space:pre-wrap;overflow:visible;overflow-wrap:anywhere}
+pre>code.sourceCode>span{display:inline}pre,pre span,a{color:#222!important}
+}
+</style>
+</head>
+<body>
+<a href="#start" class="skip">Skip to the guide</a>
+<div class="layout">
+<aside>
+<a class="brand" href="#start">
+<img src="docs/mark.svg" alt="">
+<div><strong>r2tinycc</strong><span>Handbook · $release$</span></div>
+</a>
+<div class="nav-head">In this guide</div>
+<nav aria-label="Chapters" role="doc-toc">
+$table-of-contents$
+</nav>
+<div class="tip">This guide works offline. Use your browser’s Find command to search all chapters.</div>
+</aside>
+<main>
+<header class="kicker"><span>A practical guide</span><span>R 4.5 or later</span></header>
+$body$
+</main>
+</div>
+<script>
+(function(){
+"use strict";
+var nav = Array.from(document.querySelectorAll("nav a"));
+var chapters = nav.map(function(a){return document.getElementById(a.hash.slice(1));});
+function locate(){
+  var active=0;
+  chapters.forEach(function(el,i){if(el && el.getBoundingClientRect().top<=90) active=i;});
+  nav.forEach(function(a,i){
+    if(i===active) a.setAttribute("aria-current","location");
+    else a.removeAttribute("aria-current");
+  });
+}
+window.addEventListener("scroll",locate,{passive:true});
+locate();
+document.querySelectorAll("div.sourceCode").forEach(function(block){
+  var code=block.querySelector("pre code");
+  if(!code) return;
+  var button=document.createElement("button");
+  button.type="button"; button.className="copy"; button.textContent="Copy";
+  button.setAttribute("aria-label","Copy this code block");
+  function select(){
+    var range=document.createRange(),selection=window.getSelection();
+    range.selectNodeContents(code); selection.removeAllRanges(); selection.addRange(range);
+    button.textContent="Selected";
+  }
+  button.addEventListener("click",function(){
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(code.textContent).then(function(){button.textContent="Copied";},select);
+    }else select();
+    window.setTimeout(function(){button.textContent="Copy";},1800);
+  });
+  block.appendChild(button);
+});
+})();
+</script>
+</body>
+</html>

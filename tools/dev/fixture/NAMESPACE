@@ -1,0 +1,6 @@
+useDynLib(r2cfixture, .registration = TRUE, .fixes = "C_")
+export(twice)
+export(add_one)
+export(triple)
+export(external_identity)
+export(running_twice)

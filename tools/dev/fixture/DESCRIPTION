@@ -1,0 +1,8 @@
+Package: r2cfixture
+Title: Private Native Library Fixture for the r2tinycc Test Suite
+Version: 0.0.1
+Description: Test forced symbol registration, mixed language calls and namespaces.
+Authors@R: person("Alek", "Rutkowski", role = c("aut", "cre"),
+    email = "alek.rutkowski@gmail.com")
+License: GPL (>= 3)
+Encoding: UTF-8

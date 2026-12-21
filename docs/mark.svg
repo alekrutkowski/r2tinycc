@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="180" viewBox="0 0 160 180" role="img" aria-labelledby="name">
+  <title id="name">r2tinycc</title>
+  <defs>
+    <linearGradient id="navy" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#20395A"/>
+      <stop offset="1" stop-color="#0B1830"/>
+    </linearGradient>
+  </defs>
+  <path d="M80 3 L155 46 V134 L80 177 L5 134 V46 Z" fill="url(#navy)" stroke="#5182A3" stroke-width="3"/>
+  <path d="M80 12 L147 51 V129 L80 168 L13 129 V51 Z" fill="none" stroke="#688AA8" stroke-opacity=".48" stroke-width="1.5"/>
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M38 85 V47 H54 C74 47 74 68 54 68 H38 M53 68 L69 85" stroke="#FFF" stroke-width="8"/>
+    <path d="M122 99 A20 20 0 1 0 122 131" stroke="#70ECDA" stroke-width="8"/>
+    <path d="M36 112 H52 Q59 112 63 105 L94 65 Q98 60 105 60 H123 M113 50 L123 60 L113 70" stroke="#F8AF66" stroke-width="6.5"/>
+  </g>
+</svg>
