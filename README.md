@@ -44,6 +44,10 @@ to run this example.
 ## Install
 
 You need **R 4.5 or later** and a working **Rtinycc 0.1.16 or later**.
+On macOS, r2tinycc uses the SDK headers supplied with Xcode or its
+Command Line Tools. It checks `SDKROOT` first, then asks `xcrun` for the
+active SDK.
+
 With the supplied source archive in your working directory, run these
 commands in R.
 

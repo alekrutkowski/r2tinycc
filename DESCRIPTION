@@ -15,7 +15,8 @@ Depends: R (>= 4.5.0)
 Imports:
     compiler,
     Rtinycc (>= 0.1.16),
-    stats
+    stats,
+    utils
 Suggests:
     digest,
     knitr,

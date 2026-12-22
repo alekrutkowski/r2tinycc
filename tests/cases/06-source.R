@@ -17,6 +17,11 @@ fails(c_source(p, kernel = 0.1), "Unknown kernel")
 fails(c_source(p, kernel = 2L), "Unknown kernel")
 fails(c_source(function() NULL, kernel = 1), "Unknown kernel")
 
+# A build log must retain the compiler's reason even if stdout is captured.
+broken <- transpile("1")
+broken$source <- "#error r2tinycc_diagnostic"
+fails(compile_r(broken), "r2tinycc_diagnostic")
+
 hostile <- c("a+b", "a.b", "a_b", "a b", "a/b", "a\\b", "/*/", "*/",
              "*/ \n#error test", "int", "data_x", "R2C_NIL", "term_1",
              "x??/\\", "\u03b1", "\u03b2", "a\nb")

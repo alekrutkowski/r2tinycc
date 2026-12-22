@@ -12,10 +12,18 @@ work$x <- c(2, 4, 6)
 paths <- c(R.home("lib"), R.home("bin"),
            file.path(R.home(), "bin", .Platform$r_arch))
 paths <- unique(normalizePath(paths[dir.exists(paths)], winslash = "/"))
+includes <- c(Rtinycc::tcc_include_paths(), R.home("include"))
+if (startsWith(R.version$os, "darwin")) {
+    # The binary compiler may have been built with another macOS SDK.
+    sdk <- Sys.getenv("SDKROOT")
+    if (!nzchar(sdk) || !file.exists(file.path(sdk, "usr", "include", "math.h"))) {
+        sdk <- system2("xcrun", c("--sdk", "macosx", "--show-sdk-path"), stdout = TRUE)
+    }
+    includes <- c(includes, file.path(sdk, "usr", "include"))
+}
 cc <- Rtinycc::tcc_state(
     output = "memory",
-    include_path = c(Rtinycc::tcc_include_paths(),
-                     normalizePath(R.home("include"), winslash = "/")),
+    include_path = includes,
     lib_path = c(Rtinycc::tcc_lib_paths(), paths)
 )
 stopifnot(Rtinycc::tcc_add_library(cc, "R") == 0L)
