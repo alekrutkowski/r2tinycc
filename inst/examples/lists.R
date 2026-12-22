@@ -1,35 +1,32 @@
-# Keep a source record while making a revised version. The two list
-# containers on the edited path are copied. The data are shared.
+# Get one score per site, then publish a revised report.
 library(r2tinycc)
-publish <- function(record, title) {
-    record$metadata$title <- title
-    record$metadata$valid <- TRUE
-    record$revision <- 2L
-    list(revised = record, name = record$metadata$title)
-}
-current <- list(metadata = list(title = "raw", valid = FALSE), revision = 1L,
-                data = data.frame(sensor = c("A", "B"), value = c(2, 5)))
-update_record <- compile_r(publish, mode = "native")
-after <- update_record(current, "Daily readings")
-stopifnot(identical(after, publish(current, "Daily readings")),
-          identical(current$revision, 1L), !current$metadata$valid,
-          execution_stats(update_record)[["list_writes"]] == 3,
-          execution_stats(update_record)[["list_copies"]] == 2)
 
-# A later edit to an ordinary shared R value still uses copy-on-modify.
-after$revised$data$value[1] <- 100
-stopifnot(identical(current$data$value, c(2, 5)))
-
-# Apply many edits using one private copy of both enclosing lists.
-replace_at <- function(record, at, values) {
-    for (i in seq_along(at)) record$items[[at[i]]] <- values[[i]]
-    record
+reports <- list(
+    north = list(meta = list(score = 8, ready = FALSE), data = c(2, 5)),
+    south = list(meta = list(score = 4, ready = FALSE), data = c(1, 3))
+)
+scores <- function(reports) {
+    vapply(reports, function(r) r$meta$score, numeric(1))
 }
-change <- compile_r(replace_at)
-record <- list(items = list(1, 2, 3), data = current$data)
-at <- c(1L, 3L, 1L)
-values <- list(4, FALSE, "last")
-stopifnot(identical(change(record, at, values), replace_at(record, at, values)),
-          identical(record$items, list(1, 2, 3)))
-print(explain(change))
-print(execution_stats(change))
+scores_c <- compile_r(scores)
+print(scores_c(reports))  # north 8, south 4
+stopifnot(identical(scores_c(reports), scores(reports)))
+
+# Two edits share the same private copies of the report and its metadata.
+publish <- function(report, score) {
+    report$meta$score <- score
+    report$meta$ready <- TRUE
+    report
+}
+publish_c <- compile_r(publish, mode = "native")
+original <- reports$north
+revised <- publish_c(original, 9)
+print(revised$meta)
+counts <- execution_stats(publish_c)
+stopifnot(identical(revised, publish(original, 9)),
+          identical(original$meta, list(score = 8, ready = FALSE)),
+          counts[["list_writes"]] == 2, counts[["list_copies"]] == 2)
+
+# A later change to the shared data also leaves the original intact.
+revised$data[1] <- 100
+stopifnot(identical(original$data, c(2, 5)))

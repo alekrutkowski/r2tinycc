@@ -1,11 +1,11 @@
 ---
-title: "Scripts, closures and R data structures"
+title: "Records, labelled data and reusable scripts"
 output:
   rmarkdown::html_vignette:
     dev: pdf
     toc: true
 vignette: >
-  %\VignetteIndexEntry{Scripts, closures and R data structures}
+  %\VignetteIndexEntry{Records, labelled data and reusable scripts}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -14,120 +14,227 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", error = FALSE)
 ```
 
-R programs use values that have no simple C scalar equivalent. This guide
-builds a small script with a captured calibration constant, a numeric loop,
-a data frame, and a list result. Then it separates the operations handled
-by C from the ones that keep R's normal evaluation rules.
+Three sites send reports. Start by collecting one score from each site.
+Then work with a labelled matrix or run a calibration script with
+different settings. Each section uses ordinary R objects.
 
-```{r}
+## Get one value from every report
+
+```{r reports}
 library(r2tinycc)
+
+reports <- list(
+    north = list(meta = list(score = 8, label = "ok"), id = 1L),
+    south = list(id = 2L, meta = list(label = "check", score = 4)),
+    east  = list(meta = list(score = 7, label = "ok"), id = 3L)
+)
+
+scores <- function(reports) {
+    vapply(reports, function(r) r$meta$score, numeric(1))
+}
+scores_c <- compile_r(scores)
+scores_c(reports)
 ```
 
-## Choose the input form
+The southern site puts its fields in a different order. The names
+`meta` and `score` tell us where to look. `numeric(1)` asks for a
+single double per site. The outer list supplies the site names.
 
-A character vector represents source lines. A language object represents
-syntax you already have. A function supplied as an object keeps its
-enclosing environment. Each choice affects where the program looks up
-its variables.
-
-```{r forms}
-work <- new.env(parent = baseenv())
-work$x <- c(1, 2, 4)
-stopifnot(identical(run_r("x * 3", work), run_r(quote(x * 3), work)))
-run_r(expression(y <- x * 3, y + x), work)
-work$y
-
-# A string constant is different from text containing a program.
-run_r(expression("x * 3"), work)
+```{r map-plan}
+identical(scores_c(reports), scores(reports))
+explain(scores_c)$kind
+execution_stats(scores_c)[c("kernels", "fallbacks")]
 ```
 
-The environment above has base R as its parent. It can reach explicitly
-qualified names such as `stats::median`. A separate environment avoids
-accidental assignments to the global workspace. Trusted code can still
-access files, other environments and native libraries.
+`list_map` means C can allocate one result and fill it by following
+the same path in each record. If you want the whole metadata object,
+use `lapply()` to return a list instead.
 
-## Compile a file once and run it in two environments
+```{r map-objects}
+metadata <- function(reports) lapply(reports, "[[", "meta")
+metadata_c <- compile_r(metadata)
+metadata_c(reports)$south
+```
 
-Imagine two instruments with the same software but different gain factors.
-The script defines a function whose default value uses `gain`. A small
-helper constructs the two workspaces.
+This shortcut covers direct lookups on plain lists and selected length
+queries such as `vapply(reports, length, integer(1))`. A missing field,
+a type conversion, a changing key, a custom method or a more elaborate
+callback can require R. R can then return its usual result or error.
+
+```{r map-checks, include=FALSE}
+stopifnot(identical(scores_c(reports), c(north = 8, south = 4, east = 7)),
+          identical(scores_c(reports), scores(reports)),
+          identical(metadata_c(reports), metadata(reports)),
+          all(vapply(list(scores_c, metadata_c), function(f)
+              "list_map" %in% explain(f)$kind && execution_stats(f)[["fallbacks"]] == 0,
+              logical(1))))
+```
+
+## Keep the labels on a matrix
+
+Rows are sites, columns are days and the target reading is 10.
+A reading of 9 and a reading of 11 should each score 1.
+
+```{r labelled}
+readings <- matrix(c(9, 12, 10, 7, 11, 13), nrow = 2,
+                   dimnames = list(site = c("north", "south"),
+                                   day = c("Mon", "Tue", "Wed")))
+squared_error <- function(x) {
+    difference <- x - 10
+    difference * difference
+}
+
+error_c <- compile_r(squared_error)
+result <- error_c(readings)
+result
+result["north", "Mon"]
+```
+
+One input supplies all the positions and labels. The calculation can
+run in one pass and keep the dimension names. With several inputs, R
+may need to choose which labels to use or reject incompatible shapes.
+Automatic mode also handles custom attributes, class methods and
+special naming rules for one-dimensional arrays.
+
+```{r labelled-checks, include=FALSE}
+stopifnot(identical(result, squared_error(readings)),
+          identical(dimnames(result), dimnames(readings)),
+          identical(compile_r(squared_error, mode = "native")(readings), result),
+          execution_stats(error_c)[["fused"]] == 1)
+```
+
+## Run the same script with two settings
+
+Suppose two instruments need different multipliers. Each gets its own
+environment, a workspace for input data, settings and results.
 
 ```{r file}
 lines <- c(
-    "calibrate <- function(x, k = gain) {",
-    "  result <- numeric(length(x))",
-    "  for (i in seq_along(x)) result[i] <- k * x[i]",
-    "  result",
-    "}",
-    "adjusted <- calibrate(measurements$raw)",
-    "list(sensor = measurements$id, adjusted = adjusted,",
-    "     center = stats::median(adjusted))"
+    "calibrate <- function(x, k = gain) x * k",
+    "adjusted <- calibrate(raw)",
+    "list(values = adjusted, center = stats::median(adjusted))"
 )
-path <- tempfile(fileext = ".R")
-writeLines(lines, path)
-program <- transpile_file(path)
-unlink(path)
-runner <- compile_r(program)
-
-instrument <- function(gain) {
-    e <- new.env(parent = baseenv())
-    e$gain <- gain
-    e$measurements <- data.frame(id = c("A", "B", "C"), raw = c(2, 3, 5))
-    e
-}
-first <- instrument(2)
-second <- instrument(0.5)
-result1 <- runner(first)
-result2 <- runner(second)
-result1
-result2
+run <- compile_r(lines)
 ```
 
-The file was needed only during translation. The two invocations created
-functions with the same generated code and different enclosing environments.
+The script multiplies each reading by `gain` and returns the adjusted
+values and their median. Supply `gain` and `raw` in each workspace.
 
-```{r captures}
-stopifnot(identical(environment(first$calibrate), first),
-          identical(environment(second$calibrate), second),
-          identical(first$calibrate(4), 8),
-          identical(second$calibrate(4), 2))
+```{r instruments}
+instrument <- function(gain) {
+    work <- new.env(parent = baseenv())
+    work$gain <- gain
+    work$raw <- c(2, 3, 5)
+    work
+}
+
+first <- instrument(2)
+second <- instrument(0.5)
+```
+
+Run the same compiled script in both workspaces.
+
+```{r results}
+result1 <- run(first)
+result2 <- run(second)
+result1$values
+result2$values
+```
+
+The call returns the last expression. Assignments such as `adjusted`
+stay in the workspace. Its parent, `baseenv()`, supplies base R
+functions. Use `stats::median` to reach a function in another package.
+
+```{r workspaces}
+first$adjusted
+result1$center
 first$gain <- 3
 first$calibrate(4)
 second$calibrate(4)
 ```
 
-The update affects the next call because R evaluates the default when it
-is needed. Inspect the script and the first child separately.
+Why 12 and 2? Each `calibrate` remembers the workspace that created it.
+R looks up the default `gain` when the call needs it. Changing `first$gain`
+affects future calls there and leaves the second instrument alone.
 
-```{r child}
-explain(program)
-explain(program$children[[1L]])
-execution_stats(first$calibrate)
-```
+### Read a file and verify the whole result
 
-The child counters combine executions across instances of the same
-template. Captured state belongs to each closure individually.
+```{r from-file}
+path <- tempfile(fileext = ".R")
+writeLines(lines, path)
+program <- transpile_file(path)
+unlink(path)
+from_file <- compile_r(program)
 
-### Verify the entire script
-
-Create a fresh reference environment so that assignments from the compiled
-run do not contaminate the comparison. Compare the returned list and the
-important output bindings separately.
-
-```{r reference}
 reference <- instrument(2)
-original <- eval(parse(text = lines, keep.source = FALSE), reference)
-stopifnot(identical(original, result1),
-          identical(reference$adjusted, result1$adjusted),
-          identical(reference$calibrate(6), 12))
+expected <- eval(parse(text = lines), reference)
+identical(from_file(instrument(2)), expected)
 ```
 
-## Keep the types that carry meaning
+The file is needed only for translation. Run the reference in a fresh
+workspace so previous assignments cannot influence the comparison.
+Also check outputs stored in the workspace when you depend on them.
 
-Values cross the boundary as R objects. Types and attributes can affect
-the meaning of an expression. In particular, a factor uses integer storage
-but its levels are part of the result. A timestamp carries a time zone.
-A language object may represent a computation that should never be run.
+```{r children}
+explain(program)$kind
+explain(program$children[[1]])$kind
+```
+
+The script and its `calibrate` function have separate plans. Functions
+created from the same compiled template share execution counters.
+Their settings still belong to separate environments.
+
+```{r script-checks, include=FALSE}
+stopifnot(identical(expected, result1),
+          identical(result2, eval(parse(text = lines), instrument(0.5))),
+          identical(reference$adjusted, first$adjusted),
+          identical(reference$calibrate(6), 12),
+          identical(environment(first$calibrate), first),
+          identical(environment(second$calibrate), second),
+          identical(first$calibrate(4), 12), identical(second$calibrate(4), 2),
+          identical(from_file(instrument(2)), expected))
+```
+
+### Choose an input form
+
+```{r forms}
+work <- instrument(2)
+run_r("raw * gain", work)        # source text
+run_r(quote(raw * gain), work)   # an existing R call
+run_r(expression("raw * gain"), work)  # a string value
+```
+
+Use `expression(y <- raw * gain, y + raw)` for several expressions.
+An existing function keeps its enclosing environment. Run only trusted
+scripts. A separate workspace still has access to files, other
+environments and native libraries.
+
+```{r form-checks, include=FALSE}
+stopifnot(identical(run_r("raw * gain", work), run_r(quote(raw * gain), work)),
+          identical(run_r(expression("raw * gain"), work), "raw * gain"),
+          identical(run_r(expression(y <- raw * gain, y + raw), work), work$raw * 3),
+          identical(work$y, work$raw * work$gain))
+```
+
+## Keep dates and other R objects intact
+
+A data frame can mix calculations with class-specific behavior. Here C
+can scale the readings while R builds the data frame and keeps the dates.
+
+```{r data-frame}
+adjust <- function(d) {
+    raw <- d$raw
+    degrees <- raw * 0.5
+    data.frame(day = d$day, degrees)
+}
+weather <- data.frame(day = as.Date("2024-06-01") + 0:2, raw = c(30, 32, 34))
+adjust_c <- compile_r(adjust)
+adjust_c(weather)
+explain(adjust_c)$kind
+```
+
+A list can carry factors, timestamps, bytes, complex numbers, quoted
+code and arrays. `[[` retrieves an object. `[` returns a smaller list.
 
 ```{r objects}
 record <- list(
@@ -138,147 +245,63 @@ record <- list(
     formula_text = quote(a * x + b),
     grid = array(1:8, c(2, 2, 2))
 )
+```
+
+Compare the first item with its original, then take the magnitudes of
+the complex values.
+
+```{r extract}
 extract <- compile_r(function(record, i) record[[i]])
-for (i in seq_along(record)) {
-    stopifnot(identical(extract(record, i), record[[i]]))
-}
-execution_stats(extract)
-```
-
-Double brackets retrieve the object itself. Single brackets on a list
-return a smaller list. The generated accessor for a positive scalar index
-checks the bound and storage type. More complex indexing, class dispatch
-and name preservation can run through R.
-
-## Extract a field from every record
-
-Imagine receiving a list of reports from several locations. Each report
-has a score inside a smaller list called `summary`. Some have the fields
-in a different order. A field name is a safer description of the data
-you want than a fixed position.
-
-```{r map-records}
-reports <- list(
-    north = list(summary = list(score = 8, label = "ok"), id = 1L),
-    south = list(id = 2L, summary = list(label = "check", score = 4)),
-    east = list(summary = list(score = 7, label = "ok"), id = 3L)
-)
-scores <- function(reports) {
-    vapply(reports, function(item) item$summary$score, numeric(1))
-}
-scores_c <- compile_r(scores)
-scores_c(reports)
-stopifnot(identical(scores(reports), scores_c(reports)))
-explain(scores_c)
-```
-
-The `numeric(1)` argument tells `vapply()` to return one double per report.
-The compiler allocates the result once, looks up the path in each record
-and fills the vector. The names come from the outer list. A different
-prototype or field type can require R's own conversion or error message.
-
-Use `lapply()` when you want to keep each result in its original form.
-For example, the following function keeps a list of summaries.
-
-```{r map-objects}
-summaries <- function(reports) lapply(reports, "[[", "summary")
-summaries_c <- compile_r(summaries)
-stopifnot(identical(summaries(reports), summaries_c(reports)))
-summaries_c(reports)$north
-```
-
-Only direct lookups on plain list records and selected length queries
-use this mapping kernel. A callback that performs other work, a changing
-key, a custom method or a missing field can require the original R call.
-The compiler does not execute an unfamiliar callback to guess what it does.
-
-## Keep labels on a matrix
-
-Imagine rows for two stations and columns for three days. The target
-reading is ten. Squaring the difference from that target gives the same
-score to equal deviations on either side.
-
-```{r labelled}
-readings <- matrix(c(9, 12, 10, 7, 11, 13), nrow = 2,
-                   dimnames = list(station = c("North", "South"),
-                                   day = c("Mon", "Tue", "Wed")))
-deviation <- function(x) {
-    delta <- x - 10
-    squared <- delta * delta
-    squared
-}
-deviation_c <- compile_r(deviation, mode = "native")
-result <- deviation_c(readings)
-stopifnot(identical(result, deviation(readings)),
-          identical(dimnames(result), dimnames(readings)))
-result
-result["North", "Mon"]
-```
-
-All the intermediate values use the same positions, so one traversal can
-compute the answer and restore the row and column labels. With multiple
-inputs, R may prefer one set of names or reject incompatible dimensions.
-Use automatic mode for those cases. It can also handle class methods,
-custom attributes and one-dimensional arrays with special naming rules.
-
-## Combine storage types with ordinary R methods
-
-```{r complex}
+identical(extract(record, 1L), record$group)
 amplitude <- compile_r(function(z) Mod(z))
 amplitude(record$signal)
-stopifnot(isTRUE(all.equal(amplitude(record$signal), Mod(record$signal))))
 ```
 
-Consider a workflow with a classed input and an ordinary numeric section.
+A compiled lookup checks the type and bounds of a positive scalar index.
+R can take over for more complex indexing and method dispatch. Check
+attributes too. The levels of a factor and the time zone of a timestamp
+are part of their meaning.
 
-```{r data-frame}
-describe <- function(d) {
-    prices <- d$price
-    fees <- prices * 0.02 + 1
-    data.frame(day = d$day, fee = fees)
-}
-d <- data.frame(day = as.Date("2024-01-01") + 0:2, price = c(20, 50, 80))
-compiled <- compile_r(describe)
-explain(compiled)
-stopifnot(identical(compiled(d), describe(d)))
-str(compiled(d))
+```{r object-checks, include=FALSE}
+for (i in seq_along(record)) stopifnot(identical(extract(record, i), record[[i]]))
+stopifnot(identical(adjust_c(weather), adjust(weather)),
+          inherits(adjust_c(weather)$day, "Date"),
+          isTRUE(all.equal(amplitude(record$signal), Mod(record$signal))))
 ```
 
-The price calculation has a vector kernel. The data frame constructor
-continues to handle column names, row names and the Date class.
-
-## Leave quoted and delayed expressions intact
+## When does an argument get evaluated?
 
 ```{r lazy}
-choose_value <- function(x, use = FALSE) {
+pick <- compile_r(function(x, use = FALSE) {
     if (use) x else substitute(x)
-}
-pick <- compile_r(choose_value)
-pick(stop("this expression was captured"))
+})
+pick(stop("captured"))
 pick(1 + 2, use = TRUE)
 ```
 
-The first call returns the expression. Forcing all arguments on entry
-would have signalled an error. For this reason, arbitrary arguments to
-functions such as `quote` are left alone. Literal definitions in script
-statements are translated by default. To keep their original R bodies for
-inspection, use `nested = FALSE`. For existing closures opt into translating
-their local definitions with `nested = TRUE`.
+The first call returns the expression without running `stop()`. The
+second computes the value. The compiler leaves arbitrary call arguments
+alone because R may quote them or delay their evaluation.
 
-## Exercise
-
-Create a factory that returns a locally defined function. Verify that two
-instances remember separate values, and then restore one after serialization.
+Script statements that define functions are translated by default.
+Use `nested = FALSE` to keep their R bodies. For local definitions in
+an existing function, opt in with `nested = TRUE`.
 
 ```{r factory}
 factory <- compile_r(function(offset) function(x) x + offset, nested = TRUE)
 left <- factory(3)
 right <- factory(10)
 restored <- unserialize(serialize(left, NULL))
-stopifnot(identical(restored(2), 5), identical(right(2), 12))
+c(restored(2), right(2))
 ```
 
-TinyCC code addresses are process-local. A restored wrapper relinks its
-own entry point when necessary. In a separate process install the same
-packages and recreate external resources such as connections. Save source
-and ordinary data alongside long-lived analyses.
+```{r factory-check, include=FALSE}
+stopifnot(identical(restored(2), 5), identical(right(2), 12),
+          identical(pick(stop("captured")), quote(stop("captured"))),
+          identical(pick(1 + 2, use = TRUE), 3))
+```
+
+The restored function remembers its offset. TinyCC addresses belong
+to one process, so a restored wrapper relinks when needed. In a new
+session, install the same packages and recreate external resources
+such as connections. Keep the original R source and data too.

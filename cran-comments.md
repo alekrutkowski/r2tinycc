@@ -1,6 +1,6 @@
 ## Submission
 
-This is the first submission of r2tinycc 0.1.0.
+This is the first submission of r2tinycc to CRAN. The package version is 0.1.1.
 
 The package generates C source and compiles it in the current R process
 through the public Rtinycc interface when requested. It has no installation

@@ -61,18 +61,17 @@ The trials list gives seconds per call and batch sizes for each round.
 If checks fail, no timings are returned.
 }
 \examples{
-energy <- function(x) {
-    total <- 0
-    for (i in seq_along(x)) total <- total + x[i] * x[i]
-    total
-}
-x <- seq(0, 1, length.out = 10000)
-decision <- accelerate(energy, list(typical = list(x = x)),
+counts <- function(stations) vapply(stations, length, integer(1))
+small <- list(north = c(8, 9), south = 4, west = numeric())
+daily <- rep(small, 1000)
+cases <- list(short = list(small), typical = list(daily))
+decision <- accelerate(counts, cases,
                        rounds = 3, batch_time = 0.005, report = TRUE)
 decision$choice
 decision$timings
 best <- decision$fun
-stopifnot(identical(best(x), energy(x)))
+best(small)
+stopifnot(identical(best(daily), counts(daily)))
 }
 \seealso{\code{\link{compile_r}}, \code{\link{execution_stats}}}
 \keyword{programming}

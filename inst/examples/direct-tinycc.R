@@ -1,14 +1,13 @@
-# Advanced example. Normally compile_r() handles this whole procedure.
-# Here we pass the exact generated C text to Rtinycc by hand. This small
-# script has no child functions or dispatch continuations to link.
+# Advanced example. These are the steps that compile_r() normally handles.
 library(r2tinycc)
-program <- transpile("adjusted <- x * 2 + 1; adjusted", mode = "native")
+
+# 1. Translate a script with no child functions or method dispatch.
+program <- transpile(c("adjusted <- x * 2 + 1", "adjusted"), mode = "native")
 code <- c_source(program)
 work <- new.env(parent = baseenv())
 work$x <- c(2, 4, 6)
 
-# R's shared library can live under lib or under an architecture-specific
-# bin directory. Let R and Rtinycc tell us where to look on this machine.
+# 2. Ask R and Rtinycc where to find the shared library and headers.
 paths <- c(R.home("lib"), R.home("bin"),
            file.path(R.home(), "bin", .Platform$r_arch))
 paths <- unique(normalizePath(paths[dir.exists(paths)], winslash = "/"))
@@ -21,6 +20,8 @@ if (startsWith(R.version$os, "darwin")) {
     }
     includes <- c(includes, file.path(sdk, "usr", "include"))
 }
+
+# 3. Compile the exact C listing in memory and find its entry point.
 cc <- Rtinycc::tcc_state(
     output = "memory",
     include_path = includes,
@@ -32,13 +33,14 @@ stopifnot(Rtinycc::tcc_relocate(cc) == 0L)
 entry <- Rtinycc::tcc_get_symbol(cc, "r2c_run")
 stopifnot(Rtinycc::tcc_symbol_is_valid(entry))
 
-# The source and its matching pool belong together. Command 0 runs the
-# program. The result holds the value in slot 1 and visibility in slot 2.
+# 4. Supply the matching pool and command 0 to run the script.
 answer <- .Call(entry, work, program$pool, 0L)
+print(answer[[1L]])  # The value. Slot 2 records whether it is visible.
 stopifnot(identical(answer[[1L]], c(5, 9, 13)), isTRUE(answer[[2L]]),
           identical(work$adjusted, answer[[1L]]))
 
-# No compilation on the second call. Keep the state and symbol alive.
+# 5. Reuse the same compiler state and symbol with new data.
 work$x <- c(-2, 0, 3.5)
 again <- .Call(entry, work, program$pool, 0L)
+print(again[[1L]])
 stopifnot(identical(again[[1L]], c(-3, 1, 8)))

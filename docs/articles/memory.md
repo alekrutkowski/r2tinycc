@@ -1,91 +1,58 @@
-# Saving memory with fusion, reuse and structural sharing
+# Using less memory in R calculations
 
 [r2tinycc](../../README.md) · [Tutorial source](../../vignettes/memory.Rmd)
 
-The output below is from a local run. Timings and library names can vary.
+A million doubles take about 8 MB plus an object header. A calculation
+that creates three such vectors allocates about 24 MB. Which of those
+vectors do you actually need to keep?
 
-Every full-length double vector needs about eight bytes per element, plus
-an object header. A formula that creates three vectors of a million numbers
-can therefore allocate around 24 MB. This tutorial shows how to reduce
-that cost while keeping the original R calculation as a check.
+| If your function… | Try this | Check with `execution_stats()` |
+|:--|:--|:--|
+| Computes several steps on the same vector | Combine the steps in one pass | `fused` |
+| Edits a small part of a large record | Share the untouched data | `list_writes` and `list_copies` |
+| Allocates a result and then fills it | Reuse the new storage | `reused` |
+
+## Combine vector calculations
+
+Consider a score that increases with distance from 0.5. Subtract the
+target, square the difference and add one. Keeping names for the steps
+makes the formula easy to check.
 
 ``` r
 library(r2tinycc)
 x <- c(0, 0.25, 0.5, 0.75, 1)
-```
 
-## Fusion across assignments
-
-It is often easier to read a calculation when intermediate values have
-names. Each line in this example has a clear job.
-
-``` r
 score <- function(x) {
     adjusted <- x - 0.5
     power <- adjusted * adjusted
     shifted <- power + 1
     shifted
 }
-score(x)
+score_c <- compile_r(score)
+score_c(x)
 #> [1] 1.2500 1.0625 1.0000 1.0625 1.2500
 ```
 
-For the first observation, subtracting 0.5 produces -0.5. Squaring that
-gives 0.25. Adding one produces the first result, 1.25. To do the same
-work for the second observation, we no longer need the first observation's
-intermediate values.
-
-**Fusion** uses that fact. One traversal computes the stages for each
-observation in sequence and writes just the final value. A short calculation
-used once can go directly into the next step. A value used twice, such as
-`adjusted`, can stay in a scalar variable.
+For the first value, C can keep `-0.5` and its square, `0.25`, in
+local variables. It writes `1.25` to the result and moves on.
+**Fusion** combines these steps so only the answer needs a whole vector.
 
 ``` r
-fast_score <- compile_r(score)
-explain(fast_score)
-#>     kind expression                                                     detail
-#> 1 fusion    shifted kernel 1 fusing 3 assignment(s) with double specialization
-stopifnot(identical(score(x), fast_score(x)))
-execution_stats(fast_score)
-#>       calls     kernels   fallbacks evaluations specialized      reused
-#>           1           1           0           0           1           0
-#>       fused list_writes list_copies
-#>           1           0           0
+explain(score_c)$kind
+#> [1] "fusion"
+execution_stats(score_c)[["fused"]]
+#> [1] 1
+identical(score_c(x), score(x))
+#> [1] TRUE
 ```
 
-Look for `fusion` in the plan and `fused` in the counters. The first
-describes what the compiler prepared. The second counts how often a
-combined kernel actually completed.
+`fusion` in the plan means the compiler prepared a combined routine.
+`fused` counts how many times it finished.
 
-### Combine branches of a calculation
+### When you only need one number
 
-These two intermediate vectors use the same input. One result does not
-depend on the other until the final line. Both can stay in the same loop.
-
-``` r
-contrast <- function(x) {
-    above <- x + 1
-    below <- x - 1
-    above * below
-}
-contrast_c <- compile_r(contrast)
-stopifnot(identical(contrast(x), contrast_c(x)))
-explain(contrast_c)
-#>     kind    expression
-#> 1 fusion above * below
-#>                                                       detail
-#> 1 kernel 1 fusing 2 assignment(s) with double specialization
-```
-
-For each element the kernel can evaluate both sides and multiply them
-immediately. It preserves the order of arithmetic within the expressions.
-Although the formula is algebraically equivalent to `x * x - 1`, that
-rewrite could change the last bits of the answer.
-
-### Eliminate the output vector too
-
-If you need only the largest score, the loop can remember the best value
-so far. A **reduction** turns a collection of values into one summary.
+Replace the last line with `max(shifted)`. Now the function only needs
+to remember the largest score so far. This is called a **reduction**.
 
 ``` r
 largest <- function(x) {
@@ -94,54 +61,202 @@ largest <- function(x) {
     shifted <- power + 1
     max(shifted)
 }
-fast_largest <- compile_r(largest)
-stopifnot(identical(fast_largest(x), max(score(x))))
-execution_stats(fast_largest)
-#>       calls     kernels   fallbacks evaluations specialized      reused
-#>           1           1           0           0           1           0
-#>       fused list_writes list_copies
-#>           1           0           0
+largest_c <- compile_r(largest)
+largest_c(x)
+#> [1] 1.25
 ```
 
-On a successful path the calculation above needs no full-length temporary.
-Other summaries have different precision requirements. On systems where
-TinyCC has a narrower accumulator than R, a fused sum or product may create
-one final vector for R's own summary primitive. This preserves R's rounding
-behavior when cancellation or underflow matters.
+This path needs no full-size vector. With `sum()` or `prod()`, R may
+use a wider accumulator than TinyCC. The compiled code can create one
+last vector for R's own summary to preserve rounding during cancellation
+or underflow.
 
-### When a vector must survive
+### When you need the intermediate values
+
+Return both the squared differences and the scores. Predict what
+will happen to `fused`.
 
 ``` r
 keep_steps <- function(x) {
     adjusted <- x - 0.5
     power <- adjusted * adjusted
-    list(adjusted = adjusted, power = power)
+    shifted <- power + 1
+    list(power = power, shifted = shifted)
 }
 both <- compile_r(keep_steps)
-explain(both)
-#>          kind                               expression
-#> 1      vector                      adjusted <- x - 0.5
-#> 2      vector             power <- adjusted * adjusted
-#> 3 list_create list(adjusted = adjusted, power = power)
-#>                                detail
-#> 1 kernel 1 with double specialization
-#> 2 kernel 2 with double specialization
-#> 3                            kernel 3
-stopifnot(identical(keep_steps(x), both(x)))
+both(x)
+#> $power
+#> [1] 0.2500 0.0625 0.0000 0.0625 0.2500
+#>
+#> $shifted
+#> [1] 1.2500 1.0625 1.0000 1.0625 1.2500
+execution_stats(both)[["fused"]]
+#> [1] 0
 ```
 
-The list exposes both vectors to the caller. The compiler preserves their
-identities and contents. Scripts also keep their assignments in the chosen
-environment. The cross-statement optimization applies only to a straight
-sequence in a function whose intermediate values remain private and
-contribute to the final result. Introducing a new input midway through
-a calculation can force an argument that depends on
-an earlier assignment, so the compiler leaves such steps separate.
+The caller now needs both vectors. Fusion across statements requires
+a sequence of private steps in a function that contribute to one result.
+Scripts keep assignments in their workspace. Introducing a new argument
+midway can also prevent fusion if evaluating it could observe an earlier
+assignment.
 
-## Reuse a fresh output buffer
+The calculation can still branch. Here both sides use `x`, and both
+are needed only for the final product.
 
-Consider a different pattern. The function explicitly makes room for the
-result before starting the loop.
+``` r
+contrast <- function(x) {
+    above <- x + 1
+    below <- x - 1
+    above * below
+}
+explain(contrast)$kind
+#> [1] "fusion"
+```
+
+The compiler keeps the original arithmetic order. Rewriting the formula
+as `x * x - 1` could change the last bits of the answer.
+
+## Edit a report and keep the original
+
+A report contains a small set of labels and a potentially large table
+of observations. Change the labels, then look at how much was copied.
+
+``` r
+report <- list(
+    meta = list(title = "raw", status = "new", valid = FALSE),
+    observations = data.frame(measurement = x)
+)
+```
+
+All three edits go through `meta`. The observations stay untouched.
+
+``` r
+publish <- function(record, title) {
+    record$meta$title <- title
+    record$meta$status <- "ready"
+    record$meta$valid <- TRUE
+    record
+}
+
+publish_c <- compile_r(publish)
+published <- publish_c(report, "Sensor A")
+c(before = report$meta$title, after = published$meta$title)
+#>     before      after
+#>      "raw" "Sensor A"
+execution_stats(publish_c)[c("list_writes", "list_copies")]
+#> list_writes list_copies
+#>           3           2
+```
+
+Three writes need only two shallow copies, one for the outer list
+and one for `meta`. Both versions still point to the same observations.
+This is **structural sharing**.
+
+```text
+Original report                        Published report
+    |--- original metadata                  |--- new metadata
+    +--------> one observations table <-----+
+```
+
+A shallow copy duplicates the list of references. Its cost depends on
+the widths of all the lists copied along the path. Sharing a large table
+is cheap. Copying a wide outer list or scanning it for a name can still
+be expensive. R also shares objects, so measure before assuming a saving.
+
+### What if you change the table later?
+
+``` r
+published$observations$measurement[1] <- 99
+report$observations$measurement[1]
+#> [1] 0
+```
+
+The original still starts with zero. R's copy-on-modify rules protect
+the old data frame. Reference objects such as environments work
+differently. Changing an environment shared by the two versions affects
+both.
+
+### Two branches can start from the same object
+
+``` r
+settings <- list(label = "new", enabled = FALSE)
+pair <- list(left = settings, right = settings)
+```
+
+Rename both sensors, then enable only the first one.
+
+``` r
+configure <- function(x) {
+    x$left$label <- "North"
+    x$right$label <- "South"
+    x[[1L]]$enabled <- TRUE
+    x
+}
+
+configure_c <- compile_r(configure, mode = "native")
+configured <- configure_c(pair)
+c(configured$left$enabled, configured$right$enabled)
+#> [1]  TRUE FALSE
+execution_stats(configure_c)[["list_copies"]]
+#> [1] 3
+```
+
+The three copies are the outer pair and one set of settings per side.
+The last edit reaches the left side again through `[[1L]]`. C can reuse
+that private copy. Sharing the edited settings between sides would have
+enabled both sensors.
+
+### Several edits can share a path
+
+Change the second item, then the third, then the second again.
+
+``` r
+apply_edits <- function(record, at, values) {
+    for (i in seq_along(at)) record$items[[at[i]]] <- values[[i]]
+    record
+}
+
+before <- list(items = list("a", "b", "c"), measurements = x)
+at <- c(2L, 3L, 2L)
+values <- list("first", TRUE, "last")
+apply_c <- compile_r(apply_edits)
+after <- apply_c(before, at, values)
+after$items[[2]]
+#> [1] "last"
+execution_stats(apply_c)[c("list_writes", "list_copies")]
+#> list_writes list_copies
+#>           3           2
+```
+
+The last write wins. The two containers serve all three edits. The
+counters cover successful generated work, excluding abandoned changes
+and any copying inside R.
+
+What happens if the replacement is `NULL`? R may delete an item,
+shifting later positions. Automatic mode can discard the private edits
+and retry the loop in R.
+
+``` r
+removed <- apply_c(before, c(1L, 2L), list("new", NULL))
+removed$items
+#> [[1]]
+#> [1] "new"
+#>
+#> [[2]]
+#> [1] "c"
+execution_stats(apply_c)[["fallbacks"]]
+#> [1] 1
+```
+
+Generated updates cover existing entries in ordinary lists with exact
+names or supported indices. Extensions, deletions and replacement
+methods can need R. A new argument that could observe an earlier change
+can also split edits into separate operations.
+
+## Fill a new vector directly
+
+Sometimes you already know the result size. Here the function allocates
+`y` and writes each position once.
 
 ``` r
 fill <- function(x) {
@@ -150,39 +265,26 @@ fill <- function(x) {
     y
 }
 fill_c <- compile_r(fill)
-saved <- x
-stopifnot(identical(fill_c(x), fill(x)), identical(x, saved))
-explain(fill_c)
-#>         kind                               expression
-#> 1 allocation                  y <- numeric(length(x))
-#> 2       loop for (i in seq_along(x)) y[i] <- x[i] + 1
-#> 3       read                                        y
-#>                                                         detail
-#> 1                                                     kernel 1
-#> 2 kernel 2 with double specialization and guarded buffer reuse
-#> 3                                                     R object
-execution_stats(fill_c)
-#>       calls     kernels   fallbacks evaluations specialized      reused
-#>           1           2           0           0           1           1
-#>       fused list_writes list_copies
-#>           0           0           0
+fill_c(x)
+#> [1] 1.00 1.25 1.50 1.75 2.00
+execution_stats(fill_c)[["reused"]]
+#> [1] 1
 ```
 
-`reused` counts loops that wrote directly to the new, unshared output.
-Eligibility requires all of the following.
+`reused` counts loops that filled the new vector directly. Three checks
+protect existing values.
 
-* A generated constructor just created a double, integer or logical vector.
-* The next loop covers the output, with checked lengths and straight-line
-  assignments. It does not depend on the old contents before a write.
-* The same fresh object is still present after input evaluation. R has
-  no indication that another binding shares it.
+1. The function just allocated a double, integer or logical output.
+2. The next loop covers the output with checked lengths and writes,
+   without reading an old value before replacing it.
+3. After evaluating the inputs, the same fresh vector is still present
+   and R gives no indication that another binding shares it.
 
-The code never treats a caller's input as scratch space based on its
-reference count alone. If a checked write fails after some updates, the
-generated code restores the freshly initialized zeros before retrying in R.
+The compiler never infers that a caller's input is scratch space from
+its reference count alone. After a failed write it can restore the
+fresh zeros before retrying in R.
 
-For an example with mixed input and output types, create a logical vector
-that marks usable readings. The input includes a missing value and infinity.
+### Preserve the output type
 
 ``` r
 usable <- function(x) {
@@ -192,20 +294,20 @@ usable <- function(x) {
 }
 usable_c <- compile_r(usable, mode = "native")
 readings <- c(5, NA_real_, Inf, -2)
-stopifnot(identical(usable_c(readings), usable(readings)))
+usable_c(readings)
+#> [1]  TRUE FALSE FALSE  TRUE
 execution_stats(usable_c)[["reused"]]
 #> [1] 1
 ```
 
-The general typed loop can reuse storage for a single unconditional
-assignment that covers the output. It checks every write. For example,
-putting a double in an integer vector can turn the whole vector into a
-double vector. In automatic mode the compiler lets R handle that change.
+For a single unconditional assignment that fills a typed output, C
+checks each write. Putting a double in an integer vector can change
+the type of the whole result. Automatic mode lets R handle that case.
 
-### Observe an alias veto
+### What if another name refers to the output?
 
-A default argument can capture a reference to an output vector before
-the first iteration writes into it. R must preserve the saved copy.
+This default argument saves a reference to `y` before the loop writes
+into it. The saved version must keep its zeros.
 
 ``` r
 holder <- new.env(parent = emptyenv())
@@ -215,224 +317,44 @@ capture <- function(x, scale = { holder$original <- y; 2 }) {
     y
 }
 capture_c <- compile_r(capture)
-stopifnot(identical(capture_c(x), x * 2),
-          identical(holder$original, numeric(length(x))),
-          execution_stats(capture_c)[["reused"]] == 0)
+capture_c(x)
+#> [1] 0.0 0.5 1.0 1.5 2.0
+holder$original
+#> [1] 0 0 0 0 0
+execution_stats(capture_c)[["reused"]]
+#> [1] 0
 ```
 
-Here the compiler sees that the default refers to `y`. It can leave the
-whole call to R when the default is needed. A second check in the generated
-loop tests for other references to the buffer after forcing arguments.
-Passing an explicit scale avoids the capture. The previous saved copy
-must still contain only zeros.
+The default refers to `y`, so the compiler can leave this call to R.
+Passing `scale = 3` avoids the capture. The generated loop still checks
+for other references after evaluating arguments.
 
 ``` r
-stopifnot(identical(capture_c(x, 3), x * 3),
-          identical(holder$original, numeric(length(x))))
-execution_stats(capture_c)
-#>       calls     kernels   fallbacks evaluations specialized      reused
-#>           2           2           1           1           1           1
-#>       fused list_writes list_copies
-#>           0           0           0
+capture_c(x, scale = 3)
+#> [1] 0.00 0.75 1.50 2.25 3.00
+holder$original
+#> [1] 0 0 0 0 0
 ```
 
-## Edit a nested list without copying its payload
+## Measure allocations separately from speed
 
-Suppose a report has two parts. The first is a little metadata and the
-second is a large table of observations. Correcting a label should not
-require another copy of all the observations.
-
-``` r
-report <- list(
-    meta = list(title = "raw", status = "new", valid = FALSE),
-    observations = data.frame(id = seq_along(x), measurement = x)
-)
-publish <- function(record, title) {
-    record$meta$title <- title
-    record$meta$status <- "ready"
-    record$meta$valid <- TRUE
-    record
-}
-publish_c <- compile_r(publish)
-published <- publish_c(report, "Sensor A")
-stopifnot(identical(published, publish(report, "Sensor A")))
-explain(publish_c)
-#>          kind                 expression
-#> 1 list_update record$meta$title <- title
-#> 2        read                     record
-#>                                       detail
-#> 1 kernel 1 with 3 edits and 2 shallow copies
-#> 2                                   R object
-execution_stats(publish_c)[c("list_writes", "list_copies")]
-#> list_writes list_copies
-#>           3           2
-```
-
-**Path copying** is a structural sharing technique from persistent data
-structures. Here, persistent means you can keep both the old and new
-versions. To reach the title from the record you pass through two lists,
-the outer record and its metadata. Each gets one private, shallow copy.
-The new outer list still points to the original observations.
-
-```text
-Original record                           Published record
-    |--- meta (old)                           |--- meta (new)
-    |                                         |
-    +----------> one observations table <-----+
-```
-
-All three assignments target the same pair of list containers, so the
-compiler can keep their private copies for the next edit. The counters
-report three writes and two copies. They count completed C work. They do
-not include copies made by R or provisional work that was discarded.
-
-Now edit the shared data through one of the versions in R.
-
-``` r
-published$observations$measurement[1] <- 99
-stopifnot(identical(report$meta$title, "raw"),
-          identical(report$observations$measurement, x),
-          published$observations$measurement[1] == 99)
-```
-
-R's ordinary copy-on-modify rules protect the old data frame. Reference
-objects, such as environments, still have their usual shared state. An
-environment stored in both versions will reflect changes to its contents
-through either version.
-
-### Return to a branch after editing a sibling
-
-Imagine two sensors that start with the same settings. You want to rename
-each one and then enable just the first one. Both entries of the original
-list point to the same settings.
-
-``` r
-settings <- list(label = "new", enabled = FALSE)
-pair <- list(left = settings, right = settings)
-configure <- function(x) {
-    x$left$label <- "North"
-    x$right$label <- "South"
-    x[[1L]]$enabled <- TRUE
-    x
-}
-configure_c <- compile_r(configure, "native")
-configured <- configure_c(pair)
-stopifnot(identical(configured, configure(pair)),
-          configured$left$enabled, !configured$right$enabled,
-          identical(pair$left, settings), identical(pair$right, settings))
-execution_stats(configure_c)[c("list_writes", "list_copies")]
-#> list_writes list_copies
-#>           3           3
-```
-
-There are three copies. One holds the new pair, one holds the northern
-settings and one holds the southern settings. Reusing the same copy for
-both sensors would accidentally enable them both. The compiler keeps
-track of the private lists it has created during this batch of edits.
-When the third line reaches the left settings again through `[[1L]]`,
-it can recognize its own copy and change that copy safely.
-
-### Many edits, one path
-
-A common variation is to change a selection of list entries. The kernel
-prepares one private path for all the iterations. The order matters if
-the same position appears twice.
-
-``` r
-apply_edits <- function(record, at, values) {
-    for (i in seq_along(at)) record$items[[at[i]]] <- values[[i]]
-    record
-}
-before <- list(items = list("a", "b", "c"), measurements = x)
-at <- c(2L, 3L, 2L)
-values <- list("first", TRUE, "last")
-apply_c <- compile_r(apply_edits)
-after <- apply_c(before, at, values)
-stopifnot(identical(after, apply_edits(before, at, values)),
-          identical(before$items, list("a", "b", "c")))
-after$items
-#> [[1]]
-#> [1] "a"
-#>
-#> [[2]]
-#> [1] "last"
-#>
-#> [[3]]
-#> [1] TRUE
-execution_stats(apply_c)[c("list_writes", "list_copies")]
-#> list_writes list_copies
-#>           3           2
-```
-
-The second item becomes `"last"`. If a replacement is `NULL`, R may remove
-an entry and shift later positions. The generated kernel discards its
-private edits and lets R execute the loop in that case.
-
-``` r
-remove_one <- list("new", NULL)
-stopifnot(identical(apply_c(before, c(1L, 2L), remove_one),
-                    apply_edits(before, c(1L, 2L), remove_one)))
-execution_stats(apply_c)[["fallbacks"]]
-#> [1] 1
-```
-
-### What this saves
-
-Each ordinary list is a flat vector of references. Copying it costs work
-proportional to its width, even if a single entry changes. Total copying
-depends on the **sum of the widths of the copied parents**. A large
-unchanged child such as a table is cheap to share. A very wide root list
-still costs a full shallow copy. Name lookup may also scan a list.
-
-The compiler keeps the normal R representation, so callers can keep using
-`$`, `[[`, `names()` and package methods. R itself already shares children
-and can reuse a local copy. Measure the effect on your own data.
-The generated paths cover existing entries of ordinary lists. Names must
-match exactly. The compiler separates edits before forcing a new argument
-that might observe an earlier change. It delegates extension, deletion,
-custom replacement methods and unsupported indices to R in automatic mode.
-
-## Measure memory and speed separately
-
-The repository includes `benchmarks/allocations.R`. It uses `Rprofmem`
-on builds of R that support memory profiling. After a warm-up call it
-counts allocations the size of one complete output or larger. In local
-runs with a million doubles, the counts were as follows.
+The repository's `benchmarks/allocations.R` uses `Rprofmem` on R builds
+with memory profiling. After warm-up it counts allocations at least as
+large as a complete vector. These local runs used one million doubles.
 
 | Calculation | Full-size allocations |
 |:--|--:|
+| Three original vector steps | 3 |
+| Three fused steps | 1 |
+| Fused steps ending in a maximum | 0 |
 | Fill with separate generated buffers | 2 |
 | Fill with verified reuse | 1 |
-| Three original vector stages | 3 |
-| Three fused stages | 1 |
-| Fused stages ending in a maximum | 0 |
 
-The same script counts the missing observations among a million readings.
-It recorded one full-length logical vector for `sum(is.na(x))` in R and
-zero in the combined loop. Interleaving edits to a million-entry list
-with a change to its sibling allocated one copy of the large list.
+Counting missing readings with `sum(is.na(x))` allocated one full-length
+logical vector in R and zero in the combined calculation. Interleaving
+edits to a million-entry list with a change to its sibling needed one
+copy of the large list.
 
-These counts measure allocations. Peak memory and elapsed time need
-separate measurements. A fast vectorized R operation can still win on time. Use
-`accelerate()` on the pure versions of the calculations for that decision.
-The example that records a reference in `holder` has a side effect and is
-unsuitable for repeated timing.
-
-## Exercise
-
-Move `power` into a returned list alongside `shifted`. Inspect the new
-plan. Why did the original combined kernel disappear?
-
-``` r
-inspectable <- function(x) {
-    adjusted <- x - 0.5
-    power <- adjusted * adjusted
-    shifted <- power + 1
-    list(power = power, shifted = shifted)
-}
-h <- compile_r(inspectable)
-stopifnot(identical(inspectable(x), h(x)), execution_stats(h)[["fused"]] == 0)
-```
-
-The caller now needs an entire vector of powers after the function
-returns. Dropping every intermediate would change the result.
+Peak memory and elapsed time need separate measurements. Use
+`accelerate()` for timing repeatable functions. The `capture` example
+writes to `holder`, so keep it out of repeated timing.

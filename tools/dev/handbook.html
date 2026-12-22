@@ -66,9 +66,13 @@ th{background:var(--ice);font-weight:650}
 tbody tr:hover{background:var(--ice)}
 colgroup{display:none}
 @media(max-width:900px){
-.layout{display:block}aside{position:static;height:auto;padding:1.4rem}
-.brand{margin:0 .7rem 1rem}.nav-head,.tip{display:none}
-nav ul{display:grid;grid-template-columns:1fr 1fr}
+.layout{display:block}aside{position:static;height:auto;padding:1.4rem;display:grid;grid-template-columns:1fr auto;align-items:center}
+.brand{margin:0 .7rem}.nav-head,.tip{display:none}
+.chapters:not([hidden]){display:block;margin-right:.65rem;background:transparent;color:var(--light);border-color:#5b7d93;padding:.65rem .82rem;font-size:.84rem}
+.chapters:after{content:" +"} .chapters[aria-expanded=true]:after{content:" −"}
+.chapters:not([hidden])[aria-expanded=false]~nav{display:none}
+nav{grid-column:1/-1;margin-top:1rem}
+nav ul{display:grid;grid-template-columns:1fr 1fr;row-gap:.2rem}
 nav a{padding:.44rem .6rem}main{padding-top:2rem}
 }
 @media(max-width:600px){
@@ -103,7 +107,8 @@ pre>code.sourceCode>span{display:inline}pre,pre span,a{color:#222!important}
 <div><strong>r2tinycc</strong><span>Handbook · $release$</span></div>
 </a>
 <div class="nav-head">In this guide</div>
-<nav aria-label="Chapters" role="doc-toc">
+<button class="chapters" type="button" aria-controls="chapters" aria-expanded="false" hidden>Chapters</button>
+<nav id="chapters" aria-label="Chapters" role="doc-toc">
 $table-of-contents$
 </nav>
 <div class="tip">This guide works offline. Use your browser’s Find command to search all chapters.</div>
@@ -118,6 +123,17 @@ $body$
 "use strict";
 var nav = Array.from(document.querySelectorAll("nav a"));
 var chapters = nav.map(function(a){return document.getElementById(a.hash.slice(1));});
+var toggle = document.querySelector(".chapters");
+var compact = window.matchMedia("(max-width:900px)");
+function setLayout(){toggle.hidden=!compact.matches;}
+setLayout();
+compact.addEventListener("change",setLayout);
+toggle.addEventListener("click",function(){
+  toggle.setAttribute("aria-expanded",toggle.getAttribute("aria-expanded")==="false"?"true":"false");
+});
+nav.forEach(function(a){
+  a.addEventListener("click",function(){toggle.setAttribute("aria-expanded","false");});
+});
 function locate(){
   var active=0;
   chapters.forEach(function(el,i){if(el && el.getBoundingClientRect().top<=90) active=i;});

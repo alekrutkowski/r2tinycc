@@ -1,158 +1,129 @@
-# Choosing the faster implementation
+# Should I use the compiled function?
 
 [r2tinycc](../../README.md) · [Tutorial source](../../vignettes/performance.Rmd)
 
-The output below is from a local run. Timings and library names can vary.
+Timings and choices in this run reflect one machine.
 
-How do you decide whether to use the compiled function tomorrow? Measure
-the calls you plan to make, include the inputs that might be slow, and
-keep the original function whenever the evidence is inconclusive.
+A daily report can contain three stations or several thousand. Will the
+same function be faster for both? Use `accelerate()` to check answers,
+time representative calls and keep one function for later.
 
-## Define the unit of work
+**Only measure repeatable calculations.** The selector runs your code
+many times. It cannot undo writes, changes to shared state or random
+draws. If your application has side effects, time its pure calculation
+separately and test the whole workflow on its own.
 
-We measure one call with its inputs already available. Translation, linking,
-input generation, preliminary checks and warm-up happen before timing.
-Within each timed batch we include argument binding, loop execution,
-the creation of result objects and any garbage collection that occurs.
+## Start with a result you can check
+
+How many readings did each station send?
 
 ``` r
 library(r2tinycc)
-energy <- function(x) {
-    total <- 0
-    for (i in seq_along(x)) total <- total + x[i] * x[i]
-    total
-}
-x <- seq(-1, 1, length.out = 25000)
-cases <- list(short = list(x[1:20]), typical = list(x), large = list(rep(x, 2)))
+
+counts <- function(stations) vapply(stations, length, integer(1))
+small <- list(north = c(8, 9), south = 4, west = numeric())
+counts(small)
+#> north south  west
+#>     2     1     0
+
+counts_c <- compile_r(counts)
+identical(counts_c(small), counts(small))
+#> [1] TRUE
 ```
 
-Each inner list is the set of arguments for one call. A function with
-two arguments might use `list(typical = list(x = x, scale = 2))`.
-Use the same argument distributions, lengths, classes, missing values
-and names that your application encounters.
+`integer(1)` requests one count per station, including zero for the empty
+station. Base R also has `lengths()`. If that already solves your problem,
+consider it too. The selector compares only the function you give it with
+its compiled version.
 
-## Check correctness before optimizing
-
-``` r
-g <- compile_r(energy)
-for (case in cases) {
-    original <- withVisible(do.call(energy, case))
-    generated <- withVisible(do.call(g, case))
-    stopifnot(identical(original, generated, num.eq = FALSE))
-}
-execution_stats(g)
-#>       calls     kernels   fallbacks evaluations specialized      reused
-#>           3           3           0           0           3           0
-#>       fused list_writes list_copies
-#>           0           0           0
-```
-
-Equality includes the R storage type, attributes and whether the function
-prints its return value at the console. The stricter numerical setting can
-also distinguish positive from negative zero. For scientific comparisons
-you might separately define an appropriate tolerance for the problem.
-The automatic selector uses strict comparison and can therefore keep R
-even when an approximate answer would be acceptable.
-
-## Run a paired experiment
+## Pick cases that reflect actual calls
 
 ``` r
-result <- accelerate(energy, cases, min_speedup = 1.10,
-                     rounds = 3, batch_time = 0.005, report = TRUE)
-result$timings
-#>      case    r_seconds    c_seconds    speedup worst_speedup eligible
-#> 1   short 3.068905e-06 8.774526e-06  0.3497517     0.2817435    FALSE
-#> 2 typical 1.801014e-03 1.220868e-04 14.7519192    13.0214641     TRUE
-#> 3   large 3.743410e-03 2.565572e-04 14.5909369    13.1789347     TRUE
+daily <- rep(small, 1000)
+cases <- list(short = list(small), typical = list(daily))
+
+result <- accelerate(counts, cases, rounds = 3, batch_time = 0.005,
+                     report = TRUE)
+result$choice
+#> [1] "R"
 result$reason
 #> [1] "At least one case missed the speed threshold."
 ```
 
-Each row describes one input case. `r_seconds` and `c_seconds` are median
-elapsed seconds per call across batches. Divide the first by the second
-to get `speedup`. A ratio of 3 means the generated version used one third
-of the elapsed time. A ratio of 0.5 means it needed twice as long.
-
-The selection is deliberately stricter than a comparison of medians.
-Within each case it compares the fastest original batch with the slowest
-compiled batch using seconds per call.
+Each inner list supplies arguments for one call. For a function with two
+arguments it could be `list(x = readings, scale = 2)`. Include the sizes,
+names, classes and missing values you actually encounter.
 
 ``` r
-typical <- result$trials$typical
-typical
-#>   round   r_seconds    c_seconds r_batch c_batch
-#> 1     1 0.001801014 0.0001122417       3      58
-#> 2     2 0.001660029 0.0001274841       3      58
-#> 3     3 0.001902660 0.0001220868       3      58
-if (all(typical$r_seconds > 0) && all(typical$c_seconds > 0)) {
-    min(typical$r_seconds) / max(typical$c_seconds)
-}
-#> [1] 13.02146
+best <- result$fun
+best(small)
+#> north south  west
+#>     2     1     0
 ```
 
-This is `worst_speedup`. **Every** input case must clear the threshold.
-A slow short-vector case can rule out a compiled function that is much
-faster on a million elements. If your application uses both sizes, keep
-both cases. If it only uses large vectors, measure that workload separately.
+`best` is ready to call. It does no further timing or selection.
+Omit `report = TRUE` if you only need the chosen function.
+
+## Understand the decision
 
 ``` r
-use_in_application <- result$fun
-stopifnot(identical(use_in_application(x), energy(x)))
-if (result$choice == "R") {
-    stopifnot(identical(use_in_application, energy))
-}
+result$timings[c("case", "speedup", "worst_speedup", "eligible")]
+#>      case  speedup worst_speedup eligible
+#> 1   short 0.978314     0.8946263    FALSE
+#> 2 typical 8.627764     5.5834757     TRUE
 ```
 
-There is no timing or conditional dispatch on subsequent calls to the
-selected function. The measurements describe the supplied cases on the
-current machine. No measurement can prove a speed bound on future calls.
+| Column | How to read it |
+|:--|:--|
+| `speedup` | Median R time divided by median compiled time. A value of 3 means a third of the time. A value of 0.5 means twice as long. |
+| `worst_speedup` | Fastest R batch divided by slowest compiled batch, using time per call. |
+| `eligible` | Is `worst_speedup` strictly above `min_speedup`? The default is 1.10. |
 
-## Account for existing optimized code
+**Every case must qualify.** A slow short call can rule out C even
+when it wins on a large input. Keep the short case if you use it.
+A zero or invalid time is inconclusive, so the selector keeps R.
 
-Consider the same mathematical goal expressed using vector operations.
-`sum` may accumulate with a wider type than a scalar R loop, so compare
-each candidate with its **own** original implementation.
+### Where do the ratios come from?
 
 ``` r
-vector_energy <- function(x) sum(x * x)
-vector_decision <- accelerate(vector_energy, list(typical = list(x)),
-                              rounds = 3, batch_time = 0.005, report = TRUE)
-vector_decision$choice
-#> [1] "C"
-vector_decision$timings
-#>      case    r_seconds    c_seconds  speedup worst_speedup eligible
-#> 1 typical 0.0001667738 8.370082e-05 1.992499      1.437229     TRUE
-stopifnot(identical(vector_decision$fun(x), vector_energy(x)))
+trials <- result$trials$typical
+trials[c("round", "r_seconds", "c_seconds")]
+#>   round    r_seconds    c_seconds
+#> 1     1 0.0006435215 7.526771e-05
+#> 2     2 0.0006512702 7.548540e-05
+#> 3     3 0.0006704628 1.152547e-04
 ```
 
-R already implements many vector operations in native libraries. In
-addition, some builds of TinyCC have narrower floating-point accumulators
-than R. A guard may give that work back to R to preserve precision.
-Checking inputs, calling the generated code and returning to the evaluator
-all take time. Even a function with many successful kernels can be slower.
+These are seconds per call. For positive times, the conservative ratio
+is `min(trials$r_seconds) / max(trials$c_seconds)`. The full table also
+gives batch sizes. The two implementations alternate which runs first.
 
-## What to do when selection keeps R
+The timer includes argument binding, execution, result allocation and
+any garbage collection during a batch. Input preparation, compilation,
+warm-up, result checks and batch calibration happen beforehand. If you
+will call the function only once, compilation may cost more than it saves.
 
-1. Read `result$reason`. A warning, error, message or result mismatch
-   stops selection before it can produce a reliable comparison.
-2. Inspect `explain(g)` and `execution_stats(g)` for unnecessary calls
-   or guard failures.
-3. Confirm that the proposed workload is representative. Never remove a
-   troublesome case merely to make a benchmark look better.
-4. For a publication or deployment benchmark, repeat on an idle machine
-   with longer batches, more rounds and the actual R version.
+## Why might R win?
+
+R already implements many vector operations in native code.
+Checking inputs and entering generated code also take time.
 
 ``` r
-decision <- accelerate(energy, cases, rounds = 9, batch_time = 0.1,
-                       report = TRUE)
-decision$timings
-sessionInfo()
+energy <- function(x) sum(x * x)
+x <- seq(-1, 1, length.out = 25000)
+vector_result <- accelerate(energy, list(typical = list(x)),
+                            rounds = 3, batch_time = 0.005, report = TRUE)
+vector_result$choice
+#> [1] "R"
 ```
 
-### Exercise
+A running sum in an explicit R loop can benefit considerably from
+compilation. That tells you little about `sum(x * x)`. R's `sum()` can
+use a wider accumulator than a scalar loop, and the compiler may send
+that work back to R to preserve precision. Always check each version
+against its own original.
 
-What happens if a function emits a warning on one input? Use a harmless
-example so that running it has no external effects.
+### What if the function warns?
 
 ``` r
 bounded <- function(x) {
@@ -163,11 +134,26 @@ decision <- accelerate(bounded, list(good = list(2), bad = list(-1)),
                        report = TRUE)
 decision$reason
 #> [1] "Warning during checking case bad - negative value"
-stopifnot(identical(decision$fun, bounded), nrow(decision$timings) == 0L)
 ```
 
-Avoid timing functions that write to a database, mutate their arguments,
-consume random numbers or have other effects. The selector executes
-candidate functions repeatedly. It cannot undo their effects. Instead,
-factor out a pure calculation and check the surrounding workflow with
-a dedicated integration test.
+All cases must pass repeated checks before timing starts. A warning,
+message, error or mismatch keeps R. The check compares results and their
+visibility using `identical(..., num.eq = FALSE)`. This includes types,
+attributes and even the sign of zero. You can also check an appropriate
+scientific tolerance separately.
+
+## Before relying on the result
+
+Check `result$reason` first. To investigate a slow case, run it with
+`counts_c` and inspect `explain(counts_c)` and `execution_stats(counts_c)`.
+For a decision you will rely on, use an idle machine, longer batches
+and more rounds than in this short demonstration.
+
+``` r
+decision <- accelerate(counts, cases, rounds = 9, batch_time = 0.1,
+                       report = TRUE)
+decision$timings
+sessionInfo()
+```
+
+Repeat when your inputs, hardware or R version change.

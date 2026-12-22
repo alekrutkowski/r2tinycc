@@ -45,11 +45,12 @@ selection <- ifelse(win$selected == lin$selected, win$selected,
                     paste(win$selected, lin$selected, sep = " / "))
 brief <- sprintf("| %s | %.2f\u00d7 | %.2f\u00d7 | %s |", labels, win$speedup, lin$speedup,
                  selection)
-update_table("README.md", "| Calculation | Windows 11",
-             brief[names(labels) %in% c("energy_loop", "running_filter", "dot_loop", "matrix_loop",
-                                       "finite_loop", "flags_loop", "integer_loop",
-                                       "list_updates", "list_fields", "list_lengths",
-                                       "fused_stages", "fused_distance", "vector_sum", "vector_add")])
+# The introduction pairs examples of successful compilation with cases where
+# the selector kept R. The full tables below keep the order of the raw data.
+highlights <- c("list_fields", "list_lengths", "fused_distance", "fused_stages",
+                "count_bad", "running_filter", "energy_loop", "vector_sum", "vector_add", "fft")
+stopifnot(all(highlights %in% names(labels)))
+update_table("README.md", "| Calculation | Windows 11", brief[match(highlights, names(labels))])
 detail <- function(data) {
     fmt <- function(x) ifelse(x < 0.01, sprintf("%.6f", x), sprintf("%.3f", x))
     sprintf("| %s | %s | %s | %.2f\u00d7 | %.2f\u00d7 | %s |", labels, fmt(data$R_ms),

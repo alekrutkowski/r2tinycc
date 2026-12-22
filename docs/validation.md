@@ -1,6 +1,6 @@
 # How r2tinycc was tested
 
-**Version 0.1.0** · Local checks on x86-64 Windows and Linux.
+**Version 0.1.1** · Local checks on x86-64 Windows and Linux.
 
 The tests answer three different questions. Does the C compile? Does
 calling it preserve the behavior of R? Does it run faster on the chosen

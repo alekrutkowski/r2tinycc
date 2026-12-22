@@ -23,8 +23,10 @@ for (path in list.files("vignettes", pattern = "\\.Rmd$", full.names = TRUE)) {
     knitr::render_markdown()
     md <- knitr::knit(text = body, quiet = TRUE, envir = new.env(parent = globalenv()))
     intro <- c(paste0("# ", heading), "",
-               paste0("[r2tinycc](../../README.md) · [Tutorial source](../../", path, ")"),
-               "", "The output below is from a local run. Timings and library names can vary.", "")
+               paste0("[r2tinycc](../../README.md) · [Tutorial source](../../", path, ")"), "",
+               switch(name,
+                      performance = c("Timings and choices in this run reflect one machine.", ""),
+                      packages = c("Library names and registered routines can vary by installation.", "")))
     text <- c(intro, strsplit(md, "\n", fixed = TRUE)[[1L]])
     text <- gsub("[[:blank:]]+$", "", text)
     text <- text[seq_len(max(which(nzchar(text))))]

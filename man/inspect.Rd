@@ -74,7 +74,10 @@ This excludes abandoned work on a guard failure and copies made inside R.}
 }
 \seealso{\code{\link{transpile}}, \code{\link{compile_r}}}
 \examples{
-p <- transpile(function(samples) samples * samples + 1)
+p <- transpile(function(x) {
+    difference <- x - 10
+    difference * difference
+})
 explain(p)
 cat(substr(c_source(p, kernel = 1), 1, 200), "\n")
 path <- tempfile(fileext = ".c")
@@ -83,9 +86,8 @@ stopifnot(file.exists(path))
 unlink(path)
 
 g <- compile_r(p)
-g(c(1.5, 2.5))
-g(c(a = 1.5, b = 2.5))
-execution_stats(g, reset = TRUE)
-execution_stats(g)
+g(c(north = 8, east = 10, south = 11))
+execution_stats(g, reset = TRUE)[c("kernels", "fused")]
+execution_stats(g)[c("kernels", "fused")]
 }
 \keyword{programming}

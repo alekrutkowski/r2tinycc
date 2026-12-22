@@ -33,8 +33,8 @@ are executed by this step.
 }
 \details{
 \describe{
-\item{\code{"auto"}}{Lower supported statements and use guarded C kernels
-for numerical loops, array access, type queries and vector operations.
+\item{\code{"auto"}}{Generate checked C routines for supported vector
+calculations, list operations, array access, type queries and numerical loops.
 Keep other operations as R expressions. If a runtime check fails, evaluate
 the original region in R.}
 \item{\code{"native"}}{Reject unsupported syntax during translation and

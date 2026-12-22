@@ -1,36 +1,32 @@
-# A scripted calculation returning dates, text and a running average.
+# Calibrate the same weather readings with two different gains.
 library(r2tinycc)
-lines <- c(
-    "smooth <- function(x, k = weight) {",
-    "  result <- numeric(length(x))",
-    "  last <- 0",
-    "  for (i in seq_along(x)) {",
-    "    last <- last + k * (x[i] - last)",
-    "    result[i] <- last",
-    "  }",
-    "  result",
-    "}",
-    "filtered <- smooth(weather$degrees)",
-    "data.frame(day = weather$day, station = weather$station, degrees = filtered)"
-)
 
-make_input <- function(weight) {
-    e <- new.env(parent = baseenv())
-    e$weight <- weight
-    e$weather <- data.frame(
-        day = as.Date("2024-06-01") + 0:4,
-        station = "A",
-        degrees = c(15, 16, 15, 19, 17)
-    )
-    e
+lines <- c(
+    "calibrate <- function(x) x * gain",
+    "degrees <- calibrate(weather$raw)",
+    "data.frame(day = weather$day, station = weather$station, degrees)"
+)
+run <- compile_r(lines)
+
+station <- function(gain) {
+    work <- new.env(parent = baseenv())
+    work$gain <- gain
+    work$weather <- data.frame(day = as.Date("2024-06-01") + 0:2,
+                               station = "A", raw = c(30, 32, 34))
+    work
 }
-program <- transpile(lines)
-run <- compile_r(program)
-for (weight in c(0.25, 0.75)) {
-    expected <- eval(parse(text = lines), make_input(weight))
-    workspace <- make_input(weight)
-    result <- run(workspace)
-    stopifnot(identical(expected, result), identical(result$degrees, workspace$filtered))
-    print(result)
-    print(execution_stats(workspace$smooth))
-}
+
+# One compiled script, two workspaces. Each function remembers its gain.
+first <- station(0.5)
+second <- station(1)
+first_result <- run(first)
+second_result <- run(second)
+print(first_result)
+print(second_result)
+
+# Check the whole data frame, including the dates and the station name.
+original <- parse(text = lines)
+stopifnot(identical(first_result, eval(original, station(0.5))),
+          identical(second_result, eval(original, station(1))),
+          identical(first$degrees, c(15, 16, 17)),
+          first$calibrate(30) == 15, second$calibrate(30) == 30)

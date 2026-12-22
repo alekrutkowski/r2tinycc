@@ -1,3 +1,13 @@
+# r2tinycc 0.1.1
+
+* Show how to combine vector calculations, extract fields from records and
+  reduce temporary allocations alongside numerical loop examples.
+* Simplify all six tutorials, the five example scripts and the R help pages.
+  Explain when to keep the original R function and how to check what ran.
+* Make the offline handbook easier to navigate on small screens.
+
+The public API and compiler behavior are unchanged.
+
 # r2tinycc 0.1.0
 
 * Translate functions and scripts into C and compile them in memory with Rtinycc.

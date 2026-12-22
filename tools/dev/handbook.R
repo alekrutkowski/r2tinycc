@@ -10,24 +10,24 @@ pages <- c(
     start = "README.md",
     filter = "docs/articles/getting-started.md",
     programs = "docs/articles/programs.md",
-    packages = "docs/articles/packages.md",
-    performance = "docs/articles/performance.md",
     memory = "docs/articles/memory.md",
+    performance = "docs/articles/performance.md",
+    packages = "docs/articles/packages.md",
     reading = "docs/articles/reading-c.md",
     examples = "inst/examples",
     benchmarks = "benchmarks/README.md",
     validation = "docs/validation.md",
     listing = "docs/energy.c"
 )
-titles <- c("Start here", "A running filter", "Scripts and data",
-            "Installed packages", "Choosing the faster function",
-            "Memory and structural sharing", "Reading the generated C",
+titles <- c("Start here", "First steps with sensor readings", "Records and scripts",
+            "Using less memory", "Choosing the faster function",
+            "Installed packages", "Reading the generated C",
             "Five runnable examples", "Benchmarks", "Validation", "Complete C listing")
 src <- normalizePath(pages, winslash = "/", mustWork = TRUE)
 ids <- names(pages)
-examples <- c(energy = "Check and time an R loop",
-              climate = "Reuse a script with new settings",
-              lists = "Edit a nested record",
+examples <- c(lists = "Read scores and update a report",
+              climate = "Calibrate readings with a script",
+              energy = "Check and time a running total",
               packages = "Use a library and an R callback",
               "direct-tinycc" = "Call TinyCC directly")
 scripts <- normalizePath(file.path(pages["examples"], paste0(names(examples), ".R")),

@@ -52,12 +52,12 @@ in the following commands when making a later release.
 
 ```sh
 R CMD build .
-R CMD check --as-cran r2tinycc_0.1.0.tar.gz
-R CMD INSTALL r2tinycc_0.1.0.tar.gz
+R CMD check --as-cran r2tinycc_0.1.1.tar.gz
+R CMD INSTALL r2tinycc_0.1.1.tar.gz
 Rscript --vanilla tools/dev/check-installed.R
 ```
 
-- Inspect the archive with `utils::untar("r2tinycc_0.1.0.tar.gz", list = TRUE)`.
+- Inspect the archive with `utils::untar("r2tinycc_0.1.1.tar.gz", list = TRUE)`.
   It should contain the R files, runtime headers, examples, help, comparison
   suite and rendered vignettes. Repository-only materials are excluded by
   `.Rbuildignore`.
