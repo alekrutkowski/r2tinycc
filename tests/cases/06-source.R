@@ -63,6 +63,7 @@ stopifnot(identical(run_r("f <- function(...) list(...); f(1, a = 2)"),
                     720))
 normal <- run_r("function(x) x + 1", nested = FALSE)
 stopifnot(is.null(attr(normal, "r2c_state")), normal(4) == 5)
-literal <- quote(function(x) x + 1)
+# Match run_r()'s text parser even when sys.source() keeps test-file srcrefs.
+literal <- str2lang("function(x) x + 1")
 stopifnot(identical(run_r("quote(function(x) x + 1)"), literal))
 fails(transpile("1", nested = NA), "nested")
